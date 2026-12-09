@@ -2,6 +2,7 @@
   "id": "nested-workspaces",
   "name": "Nested workspaces",
   "description": "Nests the sidebar workspace list by directory, like the DeepSeek harness Workspace Tree",
+  "icon": "assets/icon.png",
   "media": [
     "assets/screenshot.png"
   ],
