@@ -9,7 +9,7 @@
  */
 import { Platform } from "react-native";
 import { listScope, locateProject } from "./project-key";
-import { nest, subtreeEnds, type Nested } from "./tree";
+import { nest, subtreeEnds, takeFoldChanges, type Nested } from "./tree";
 import { affectsSidebar, changesOnlyWorkspaceRows } from "./sidebar-mutations";
 
 const LIST_SELECTOR = '[data-testid="sidebar-project-workspace-list-scroll"]';
@@ -148,6 +148,7 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
   let dirty = true;
   let placement: Nested<Section>[] = [];
   let ends: number[] = [];
+  let folded: boolean[] = [];
   const indices = new Map<MutationNode, number>();
   const changed = new Set<number>();
   const compact = page.createElement("style");
@@ -165,7 +166,10 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
       parent === undefined || (parent.element.style.display !== "none" && parent.group.children.length >= 2);
     if (!rebuild) {
       let visited = 0;
-      for (const index of [...changed].sort((left, right) => left - right)) {
+      const transitions = takeFoldChanges(changed, folded, (index) =>
+        placement[index]!.item.group.children.length < 2
+      );
+      for (const index of transitions) {
         if (index < visited) continue;
         visited = ends[index]!;
         for (let child = index + 1; child < visited; child++) {
@@ -183,6 +187,7 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
     placement = nest(sections);
     ends = subtreeEnds(placement);
+    folded = placement.map(({ item }) => item.group.children.length < 2);
     indices.clear();
     const current = new Set<DomElement>();
     placement.forEach((entry, index) => {

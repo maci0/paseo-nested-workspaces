@@ -102,3 +102,19 @@ export function subtreeEnds(items: readonly { depth: number }[]): number[] {
   }
   return ends;
 }
+
+/** Compare the final group state after coalesced mutations, even for groups hidden by an ancestor. */
+export function takeFoldChanges(
+  changed: ReadonlySet<number>,
+  previous: boolean[],
+  isFolded: (index: number) => boolean,
+): number[] {
+  const transitions: number[] = [];
+  for (const index of changed) {
+    const folded = isFolded(index);
+    if (previous[index] === folded) continue;
+    previous[index] = folded;
+    transitions.push(index);
+  }
+  return transitions.sort((left, right) => left - right);
+}

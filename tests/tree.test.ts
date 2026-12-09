@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { nest, owningParent, subtreeEnds } from "../client/tree";
+import { nest, owningParent, subtreeEnds, takeFoldChanges } from "../client/tree";
 
 test("owningParent picks the nearest strict ancestor", () => {
   const parents = ["/home/u", "/home/u/Projects", "/home/u/Projects/app", "/other"];
@@ -50,4 +50,13 @@ test("subtree ends cover every descendant without including later siblings", () 
     6, 3, 3, 6, 6, 6, 8, 8,
   ]);
   expect(subtreeEnds([])).toEqual([]);
+});
+
+test("fold updates include only actual state transitions in tree order", () => {
+  const previous = [false, true, false, true];
+  const changed = new Set([3, 0, 2]);
+  const latest = [true, true, false, false];
+  expect(takeFoldChanges(changed, previous, (index) => latest[index]!)).toEqual([0, 3]);
+  expect(previous).toEqual(latest);
+  expect(takeFoldChanges(changed, previous, (index) => latest[index]!)).toEqual([]);
 });
