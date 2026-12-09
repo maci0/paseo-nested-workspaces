@@ -10,6 +10,7 @@
 import { Platform } from "react-native";
 import { listScope, locateProject } from "./project-key";
 import { nest } from "./tree";
+import { needsSidebarRefresh } from "./sidebar-mutations";
 
 const LIST_SELECTOR = '[data-testid="sidebar-project-workspace-list-scroll"]';
 const ROW_TEST_ID_PREFIX = "sidebar-project-row-";
@@ -67,7 +68,7 @@ declare const document:
     })
   | undefined;
 declare const MutationObserver: new (
-  callback: (records: readonly { readonly target: unknown }[]) => void,
+  callback: (records: readonly { readonly target: { readonly parentElement?: DomElement | null; closest?(selector: string): DomElement | null } }[]) => void,
 ) => DomMutationObserver;
 
 /** One project of the host's project list: its sidebar key and root directory. */
@@ -186,7 +187,7 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     if (frame !== undefined) return;
     // Ignore the rest of the app (streaming chat) while the list is mounted.
     const watched = list;
-    if (watched?.parentElement && page.contains(watched) && !records.some((record) => watched.contains(record.target))) return;
+    if (watched?.parentElement && page.contains(watched) && !needsSidebarRefresh(watched, records)) return;
     frame = requestAnimationFrame(apply);
   });
   observer.observe(page.body, { childList: true, subtree: true });
