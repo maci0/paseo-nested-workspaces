@@ -53,17 +53,41 @@ export function nest<T extends NestInput>(items: readonly T[]): Nested<T>[] {
   }
   const childrenOf = new Map<T | undefined, T[]>();
   for (const item of items) {
-    const owners = scopes.get(item.scope) ?? new Map<string, T>();
-    const owner = owningParent(item.directory, [...owners.keys()]);
-    const parent = owner === undefined ? undefined : owners.get(owner);
+    const owners = scopes.get(item.scope)!;
+    const directory = folderPath(item.directory);
+    let parent: T | undefined;
+    for (
+      let slash = directory.lastIndexOf("/");
+      slash >= 0;
+      slash = slash === 0 ? -1 : directory.lastIndexOf("/", slash - 1)
+    ) {
+      parent = owners.get(directory.slice(0, slash));
+      if (parent) break;
+    }
     const siblings = childrenOf.get(parent) ?? [];
     siblings.push(item);
     childrenOf.set(parent, siblings);
   }
-  const walk = (parent: T | undefined, depth: number): Nested<T>[] =>
-    (childrenOf.get(parent) ?? []).flatMap((item) => [
-      { item, depth, parent },
-      ...walk(item, depth + 1),
-    ]);
-  return walk(undefined, 0);
+
+  const result: Nested<T>[] = [];
+  const roots = childrenOf.get(undefined);
+  if (!roots) return result;
+  const stack = [roots.values()];
+  const parents: T[] = [];
+  while (stack.length > 0) {
+    const next = stack[stack.length - 1]!.next();
+    if (next.done) {
+      stack.pop();
+      parents.pop();
+      continue;
+    }
+    const item = next.value;
+    result.push({ item, depth: parents.length, parent: parents[parents.length - 1] });
+    const children = childrenOf.get(item);
+    if (children) {
+      parents.push(item);
+      stack.push(children.values());
+    }
+  }
+  return result;
 }

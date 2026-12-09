@@ -31,3 +31,16 @@ test("nest orders children after their parent and keeps sibling order", () => {
     "0:other-host<",
   ]);
 });
+
+test("nest finds normalized drive roots and never crosses hosts", () => {
+  const root = { directory: "C:\\", scope: "first" };
+  const parent = { directory: "C:/code/", scope: "first" };
+  const child = { directory: "C:\\code\\repo", scope: "first" };
+  const other = { directory: child.directory, scope: "second" };
+  expect(nest([child, other, parent, root])).toEqual([
+    { item: other, depth: 0, parent: undefined },
+    { item: root, depth: 0, parent: undefined },
+    { item: parent, depth: 1, parent: root },
+    { item: child, depth: 2, parent },
+  ]);
+});
