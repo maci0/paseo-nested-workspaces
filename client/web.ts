@@ -9,8 +9,8 @@
  */
 import { Platform } from "react-native";
 import { listScope, locateProject } from "./project-key";
-import { nest } from "./tree";
-import { needsSidebarRefresh } from "./sidebar-mutations";
+import { nest, type Nested } from "./tree";
+import { affectsSidebar, changesOnlyWorkspaceRows } from "./sidebar-mutations";
 
 const LIST_SELECTOR = '[data-testid="sidebar-project-workspace-list-scroll"]';
 const ROW_TEST_ID_PREFIX = "sidebar-project-row-";
@@ -67,8 +67,18 @@ declare const document:
       createElement(tag: "style"): DomStyleElement;
     })
   | undefined;
+interface MutationNode {
+  readonly parentElement?: DomElement | null;
+  closest?(selector: string): DomElement | null;
+  matches?(selector: string): boolean;
+}
+interface SidebarMutation {
+  readonly target: MutationNode;
+  readonly addedNodes: Iterable<MutationNode>;
+  readonly removedNodes: Iterable<MutationNode>;
+}
 declare const MutationObserver: new (
-  callback: (records: readonly { readonly target: { readonly parentElement?: DomElement | null; closest?(selector: string): DomElement | null } }[]) => void,
+  callback: (records: readonly SidebarMutation[]) => void,
 ) => DomMutationObserver;
 
 /** One project of the host's project list: its sidebar key and root directory. */
@@ -135,32 +145,48 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
   let stopped = false;
   let list: DomElement | null = null;
   let frame: number | undefined;
+  let dirty = true;
+  let placement: Nested<Section>[] = [];
   const compact = page.createElement("style");
   compact.textContent = COMPACT_CSS;
   page.head.appendChild(compact);
 
   const apply = (): void => {
     frame = undefined;
-    list = page.querySelector(LIST_SELECTOR);
-    const current = new Set<DomElement>();
+    const nextList = page.querySelector(LIST_SELECTOR);
+    if (nextList !== list) dirty = true;
+    list = nextList;
+    const rebuild = dirty;
+    dirty = false;
+    const current = rebuild ? new Set<DomElement>() : null;
+    if (rebuild) {
+      const sections = list ? readSections(list, (key) => locateProject(key, directories, scope)) : [];
+      const unknown = sections.filter((section) => !section.located && !asked.has(section.key));
+      if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
+      placement = nest(sections);
+    }
     const folded = new Set<Section>();
-    const sections = list ? readSections(list, (key) => locateProject(key, directories, scope)) : [];
-    const unknown = sections.filter((section) => !section.located && !asked.has(section.key));
-    if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
-    nest(sections).forEach(({ item, depth, parent }, index) => {
+    placement.forEach(({ item, depth, parent }, index) => {
       // A folded project keeps only its row; its nested projects fold with it.
       const hidden = parent !== undefined && (folded.has(parent) || parent.group.children.length < 2);
       if (hidden) folded.add(item);
-      setStyle(item.element, {
-        order: String(index + 1),
-        paddingLeft: depth === 0 ? "" : `${depth * INDENT_PX}px`,
-        display: hidden ? "none" : "",
-      });
-      current.add(item.element);
+      const display = hidden ? "none" : "";
+      if (current) {
+        setStyle(item.element, {
+          order: String(index + 1),
+          paddingLeft: depth === 0 ? "" : `${depth * INDENT_PX}px`,
+          display,
+        });
+        current.add(item.element);
+      } else if (item.element.style.display !== display) {
+        item.element.style.display = display;
+      }
     });
-    for (const element of styled) if (!current.has(element)) setStyle(element, UNSTYLED);
-    styled.clear();
-    for (const element of current) styled.add(element);
+    if (current) {
+      for (const element of styled) if (!current.has(element)) setStyle(element, UNSTYLED);
+      styled.clear();
+      for (const element of current) styled.add(element);
+    }
   };
 
   const load = (keys: readonly string[]): void => {
@@ -171,6 +197,7 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
         directories.clear();
         for (const project of projects) directories.set(project.key, project.directory);
         scope = listScope(directories.keys());
+        dirty = true;
         loading = false;
         if (!stopped && frame === undefined) frame = requestAnimationFrame(apply);
         return undefined;
@@ -179,16 +206,25 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
         // No re-apply here: the next change to the list retries these keys, a failing host is not polled.
         loading = false;
         for (const key of keys) asked.delete(key);
+        dirty = true;
         console.error("nested-workspaces: reading the project list failed", error);
       });
   };
 
   const observer = new MutationObserver((records) => {
-    if (frame !== undefined) return;
-    // Ignore the rest of the app (streaming chat) while the list is mounted.
     const watched = list;
-    if (watched?.parentElement && page.contains(watched) && !needsSidebarRefresh(watched, records)) return;
-    frame = requestAnimationFrame(apply);
+    if (watched?.parentElement && page.contains(watched)) {
+      let relevant = false;
+      for (const record of records) {
+        if (!affectsSidebar(watched, record.target)) continue;
+        relevant = true;
+        if (!changesOnlyWorkspaceRows(record)) dirty = true;
+      }
+      if (!relevant) return;
+    } else {
+      dirty = true;
+    }
+    if (frame === undefined) frame = requestAnimationFrame(apply);
   });
   observer.observe(page.body, { childList: true, subtree: true });
   load([]);
