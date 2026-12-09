@@ -9,7 +9,7 @@
  */
 import { Platform } from "react-native";
 import { listScope, locateProject } from "./project-key";
-import { nest, type Nested } from "./tree";
+import { nest, subtreeEnds, type Nested } from "./tree";
 import { affectsSidebar, changesOnlyWorkspaceRows } from "./sidebar-mutations";
 
 const LIST_SELECTOR = '[data-testid="sidebar-project-workspace-list-scroll"]';
@@ -147,6 +147,9 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
   let frame: number | undefined;
   let dirty = true;
   let placement: Nested<Section>[] = [];
+  let ends: number[] = [];
+  const indices = new Map<MutationNode, number>();
+  const changed = new Set<number>();
   const compact = page.createElement("style");
   compact.textContent = COMPACT_CSS;
   page.head.appendChild(compact);
@@ -158,35 +161,43 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     list = nextList;
     const rebuild = dirty;
     dirty = false;
-    const current = rebuild ? new Set<DomElement>() : null;
-    if (rebuild) {
-      const sections = list ? readSections(list, (key) => locateProject(key, directories, scope)) : [];
-      const unknown = sections.filter((section) => !section.located && !asked.has(section.key));
-      if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
-      placement = nest(sections);
-    }
-    const folded = new Set<Section>();
-    placement.forEach(({ item, depth, parent }, index) => {
-      // A folded project keeps only its row; its nested projects fold with it.
-      const hidden = parent !== undefined && (folded.has(parent) || parent.group.children.length < 2);
-      if (hidden) folded.add(item);
-      const display = hidden ? "none" : "";
-      if (current) {
-        setStyle(item.element, {
-          order: String(index + 1),
-          paddingLeft: depth === 0 ? "" : `${depth * INDENT_PX}px`,
-          display,
-        });
-        current.add(item.element);
-      } else if (item.element.style.display !== display) {
-        item.element.style.display = display;
+    const visible = ({ parent }: Nested<Section>) =>
+      parent === undefined || (parent.element.style.display !== "none" && parent.group.children.length >= 2);
+    if (!rebuild) {
+      let visited = 0;
+      for (const index of [...changed].sort((left, right) => left - right)) {
+        if (index < visited) continue;
+        visited = ends[index]!;
+        for (let child = index + 1; child < visited; child++) {
+          const entry = placement[child]!;
+          const display = visible(entry) ? "" : "none";
+          if (entry.item.element.style.display !== display) entry.item.element.style.display = display;
+        }
       }
-    });
-    if (current) {
-      for (const element of styled) if (!current.has(element)) setStyle(element, UNSTYLED);
-      styled.clear();
-      for (const element of current) styled.add(element);
+      changed.clear();
+      return;
     }
+    changed.clear();
+    const sections = list ? readSections(list, (key) => locateProject(key, directories, scope)) : [];
+    const unknown = sections.filter((section) => !section.located && !asked.has(section.key));
+    if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
+    placement = nest(sections);
+    ends = subtreeEnds(placement);
+    indices.clear();
+    const current = new Set<DomElement>();
+    placement.forEach((entry, index) => {
+      const { item, depth } = entry;
+      indices.set(item.group, index);
+      setStyle(item.element, {
+        order: String(index + 1),
+        paddingLeft: depth === 0 ? "" : `${depth * INDENT_PX}px`,
+        display: visible(entry) ? "" : "none",
+      });
+      current.add(item.element);
+    });
+    for (const element of styled) if (!current.has(element)) setStyle(element, UNSTYLED);
+    styled.clear();
+    for (const element of current) styled.add(element);
   };
 
   const load = (keys: readonly string[]): void => {
@@ -218,7 +229,9 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
       for (const record of records) {
         if (!affectsSidebar(watched, record.target)) continue;
         relevant = true;
-        if (!changesOnlyWorkspaceRows(record)) dirty = true;
+        const index = indices.get(record.target);
+        if (index === undefined || !changesOnlyWorkspaceRows(record)) dirty = true;
+        else changed.add(index);
       }
       if (!relevant) return;
     } else {

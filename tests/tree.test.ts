@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { nest, owningParent } from "../client/tree";
+import { nest, owningParent, subtreeEnds } from "../client/tree";
 
 test("owningParent picks the nearest strict ancestor", () => {
   const parents = ["/home/u", "/home/u/Projects", "/home/u/Projects/app", "/other"];
@@ -43,4 +43,11 @@ test("nest finds normalized drive roots and never crosses hosts", () => {
     { item: parent, depth: 1, parent: root },
     { item: child, depth: 2, parent },
   ]);
+});
+
+test("subtree ends cover every descendant without including later siblings", () => {
+  expect(subtreeEnds([0, 1, 2, 1, 2, 3, 0, 1].map((depth) => ({ depth })))).toEqual([
+    6, 3, 3, 6, 6, 6, 8, 8,
+  ]);
+  expect(subtreeEnds([])).toEqual([]);
 });

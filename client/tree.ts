@@ -91,3 +91,14 @@ export function nest<T extends NestInput>(items: readonly T[]): Nested<T>[] {
   }
   return result;
 }
+
+/** A depth-first subtree ends at the first entry at the same or shallower depth. */
+export function subtreeEnds(items: readonly { depth: number }[]): number[] {
+  const ends = new Array<number>(items.length);
+  for (let index = items.length - 1; index >= 0; index--) {
+    let end = index + 1;
+    while (end < items.length && items[end]!.depth > items[index]!.depth) end = ends[end]!;
+    ends[index] = end;
+  }
+  return ends;
+}
