@@ -1,4 +1,9 @@
-# paseo-nested-workspaces
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
+    <img src="docs/logo-light.svg" alt="paseo-nested-workspaces" width="430">
+  </picture>
+</h1>
 
 Paseo plugin that nests the sidebar's workspace list by directory, like the DeepSeek harness "Workspace Tree".
 
