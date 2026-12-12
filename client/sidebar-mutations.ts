@@ -32,3 +32,7 @@ export function changesOnlyWorkspaceRows(record: {
   }
   return true;
 }
+
+export function isProjectFolded(expanded: string | null, childCount: number): boolean {
+  return expanded === null ? childCount < 2 : expanded === "false";
+}

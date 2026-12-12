@@ -10,7 +10,7 @@
 import { Platform } from "react-native";
 import { listScope, locateProject } from "./project-key";
 import { nest, subtreeEnds, takeFoldChanges, type Nested } from "./tree";
-import { affectsSidebar, changesOnlyWorkspaceRows } from "./sidebar-mutations";
+import { affectsSidebar, changesOnlyWorkspaceRows, isProjectFolded } from "./sidebar-mutations";
 
 const LIST_SELECTOR = '[data-testid="sidebar-project-workspace-list-scroll"]';
 const ROW_TEST_ID_PREFIX = "sidebar-project-row-";
@@ -53,7 +53,7 @@ interface DomElement {
   querySelectorAll(selector: string): Iterable<DomElement>;
 }
 interface DomMutationObserver {
-  observe(target: DomElement, options: { childList: boolean; subtree: boolean }): void;
+  observe(target: DomElement, options: { childList: boolean; subtree: boolean; attributeFilter: string[] }): void;
   disconnect(): void;
 }
 interface DomStyleElement {
@@ -74,6 +74,7 @@ interface MutationNode {
 }
 interface SidebarMutation {
   readonly target: MutationNode;
+  readonly type: string;
   readonly addedNodes: Iterable<MutationNode>;
   readonly removedNodes: Iterable<MutationNode>;
 }
@@ -92,6 +93,7 @@ interface Section {
   element: DomElement;
   /** Holds the project row and, while unfolded, its workspace rows. */
   group: DomElement;
+  row: DomElement;
   /** Sidebar project key, the row test id without its prefix. */
   key: string;
   /** False when the key has no known directory; such a project stays at the top level. */
@@ -111,6 +113,7 @@ function readSections(list: DomElement, locate: (key: string) => { directory: st
     sections.push({
       element,
       group,
+      row,
       key,
       located: location !== undefined,
       ...(location ?? { directory: "", scope: `unnested:${sections.length}` }),
@@ -155,6 +158,9 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
   compact.textContent = COMPACT_CSS;
   page.head.appendChild(compact);
 
+  // Paseo 0.21 can show a workspace preview in a collapsed project.
+  const isFolded = ({ row, group }: Section) => isProjectFolded(row.getAttribute("aria-expanded"), group.children.length);
+
   const apply = (): void => {
     frame = undefined;
     const nextList = page.querySelector(LIST_SELECTOR);
@@ -163,11 +169,11 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     const rebuild = dirty;
     dirty = false;
     const visible = ({ parent }: Nested<Section>) =>
-      parent === undefined || (parent.element.style.display !== "none" && parent.group.children.length >= 2);
+      parent === undefined || (parent.element.style.display !== "none" && !isFolded(parent));
     if (!rebuild) {
       let visited = 0;
       const transitions = takeFoldChanges(changed, folded, (index) =>
-        placement[index]!.item.group.children.length < 2
+        isFolded(placement[index]!.item)
       );
       for (const index of transitions) {
         if (index < visited) continue;
@@ -187,12 +193,13 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     if (unknown.length > 0 && !loading) load(unknown.map((section) => section.key));
     placement = nest(sections);
     ends = subtreeEnds(placement);
-    folded = placement.map(({ item }) => item.group.children.length < 2);
+    folded = placement.map(({ item }) => isFolded(item));
     indices.clear();
     const current = new Set<DomElement>();
     placement.forEach((entry, index) => {
       const { item, depth } = entry;
       indices.set(item.group, index);
+      indices.set(item.row, index);
       setStyle(item.element, {
         order: String(index + 1),
         paddingLeft: depth === 0 ? "" : `${depth * INDENT_PX}px`,
@@ -233,9 +240,10 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
       let relevant = false;
       for (const record of records) {
         if (!affectsSidebar(watched, record.target)) continue;
+        if (record.type === "attributes" && !record.target.matches?.(`[data-testid^="${ROW_TEST_ID_PREFIX}"]`)) continue;
         relevant = true;
         const index = indices.get(record.target);
-        if (index === undefined || !changesOnlyWorkspaceRows(record)) dirty = true;
+        if (index === undefined || (record.type !== "attributes" && !changesOnlyWorkspaceRows(record))) dirty = true;
         else changed.add(index);
       }
       if (!relevant) return;
@@ -244,7 +252,7 @@ export function nestSidebarProjects(listProjects: () => Promise<ListedProject[]>
     }
     if (frame === undefined) frame = requestAnimationFrame(apply);
   });
-  observer.observe(page.body, { childList: true, subtree: true });
+  observer.observe(page.body, { childList: true, subtree: true, attributeFilter: ["aria-expanded"] });
   load([]);
   apply();
 
