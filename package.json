@@ -11,14 +11,13 @@
   ],
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.15.3",
     "@types/react": "~19.2.0",
     "react": "19.1.0",
-    "react-native": "0.81.5",
-    "typescript": "^5.9.3"
+    "react-native": "0.81.5"
   },
   "description": "Paseo plugin that nests the sidebar workspace list by directory, like the DeepSeek harness Workspace Tree",
   "repository": {
